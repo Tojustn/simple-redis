@@ -28,8 +28,10 @@ endif()
 
 add_library(simple_redis_lib STATIC
   src/placeholder.cpp
+  src/database.cpp
 )
 target_include_directories(simple_redis_lib PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(simple_redis_lib PRIVATE simple_redis_options)

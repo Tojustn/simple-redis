@@ -9,6 +9,7 @@ FetchContent_MakeAvailable(Catch2)
 
 add_executable(simple_redis_tests
   test_placeholder.cpp
+  test_database.cpp
 )
 target_link_libraries(simple_redis_tests PRIVATE
   simple_redis_lib
