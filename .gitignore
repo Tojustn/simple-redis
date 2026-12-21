@@ -1,0 +1,18 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+out/
+
+# Generated files
+compile_commands.json
+.cache/
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store

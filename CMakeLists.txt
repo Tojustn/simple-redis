@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(simple_redis LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(ENABLE_SANITIZERS "Enable ASan and UBSan" OFF)
+
+add_library(simple_redis_options INTERFACE)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+  target_compile_options(simple_redis_options INTERFACE -Wall -Wextra)
+endif()
+
+if(ENABLE_SANITIZERS)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    target_compile_options(simple_redis_options INTERFACE
+      -fsanitize=address,undefined
+      -fno-omit-frame-pointer
+    )
+    target_link_options(simple_redis_options INTERFACE
+      -fsanitize=address,undefined
+    )
+  endif()
+endif()
+
+add_library(simple_redis_lib STATIC
+  src/placeholder.cpp
+)
+target_include_directories(simple_redis_lib PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(simple_redis_lib PRIVATE simple_redis_options)
+
+add_executable(simple_redis_server
+  src/main.cpp
+)
+target_link_libraries(simple_redis_server PRIVATE
+  simple_redis_lib
+  simple_redis_options
+)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
