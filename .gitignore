@@ -16,3 +16,6 @@ compile_commands.json
 
 # OS
 .DS_Store
+
+# CMake system-information dumps
+__cmake_systeminformation/

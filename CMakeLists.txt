@@ -29,6 +29,7 @@ endif()
 add_library(simple_redis_lib STATIC
   src/placeholder.cpp
   src/database.cpp
+  src/dispatcher.cpp
 )
 target_include_directories(simple_redis_lib PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
