@@ -1,8 +1,9 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <variant>
 
-enum class Status { Ok, NotFound, Error };
+enum class Status : uint8_t { Ok, NotFound, Error };
 
 // Reply when user queries database
 // Using a per shape variant

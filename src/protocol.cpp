@@ -1,0 +1,57 @@
+#include <charconv>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// splits at the next \r\n, or after exactly `length` bytes if given
+std::optional<std::string_view> fetchNextField(std::string_view &cur,
+                                               std::optional<size_t> length = std::nullopt) {
+  const size_t end = length ? *length : cur.find("\r\n");
+  // also catches npos, since npos > cur.size()
+  if (end > cur.size() || cur.size() - end < 2 || cur.substr(end, 2) != "\r\n") {
+    return std::nullopt;
+  }
+  const auto field = cur.substr(0, end);
+  cur.remove_prefix(end + 2);
+  return field;
+}
+
+// "*3" or "$4" -> the number after the symbol
+std::optional<size_t> parseLength(std::string_view field, char symbol) {
+  if (!field.starts_with(symbol))
+    return std::nullopt;
+  field.remove_prefix(1);
+  size_t value = 0;
+  const char *end = field.data() + field.size();
+  const auto result = std::from_chars(field.data(), end, value);
+  if (result.ec != std::errc{} || result.ptr != end)
+    return std::nullopt;
+  return value;
+}
+
+std::vector<std::string> decode(std::string_view request) {
+  const auto header = fetchNextField(request);
+  if (!header)
+    return {};
+  const auto count = parseLength(*header, '*');
+  if (!count || *count > 1024)
+    return {};
+
+  std::vector<std::string> args;
+  args.reserve(*count);
+
+  for (size_t i = 0; i < *count; ++i) {
+    const auto field = fetchNextField(request);
+    if (!field)
+      return {};
+    const auto length = parseLength(*field, '$');
+    if (!length)
+      return {};
+    const auto str = fetchNextField(request, *length);
+    if (!str)
+      return {};
+    args.emplace_back(*str);
+  }
+  return args;
+}
