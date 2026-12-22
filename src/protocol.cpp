@@ -1,7 +1,10 @@
+#include "protocol.hpp"
 #include <charconv>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // splits at the next \r\n, or after exactly `length` bytes if given
@@ -54,4 +57,21 @@ std::vector<std::string> decode(std::string_view request) {
     args.emplace_back(*str);
   }
   return args;
+}
+
+// encode a reply into a RESP string to send
+std::string encode(const Reply &reply) {
+  if (reply.status == Status::Error) {
+    return "-ERR unknown command\r\n";
+  }
+  if (reply.status == Status::NotFound) {
+    return "$-1\r\n";
+  }
+  if (const auto *s = std::get_if<std::string>(&reply.payload)) {
+    return std::format("${}\r\n{}\r\n", s->size(), *s);
+  }
+  if (const bool *b = std::get_if<bool>(&reply.payload)) {
+    return std::format(":{}\r\n", static_cast<int>(*b));
+  }
+  return "+OK\r\n";
 }
