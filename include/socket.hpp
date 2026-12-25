@@ -42,6 +42,9 @@ public:
       close(fd_);
       throw std::system_error(err, std::generic_category(), "accept");
     }
+    char buf[BUFFER_SIZE];
+    const int rec_out = ::recv(fd_, buf, BUFFER_SIZE, 0);
+
     std::cout << "connected" << std::endl;
     close(client_fd); // temporary, until you add the recv loop
   }
@@ -64,5 +67,6 @@ private:
 
     return sockAddress;
   }
+  const int BUFFER_SIZE = 4096;
   int fd_;
 };

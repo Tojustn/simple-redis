@@ -33,13 +33,13 @@ std::optional<size_t> parseLength(std::string_view field, char symbol) {
   return value;
 }
 
-std::vector<std::string> decode(std::string_view request) {
+DecodeResponse decode(std::string_view request) {
   const auto header = fetchNextField(request);
   if (!header)
-    return {};
+    return {DecodeStatus::NEED_MORE, {}};
   const auto count = parseLength(*header, '*');
   if (!count || *count > 1024)
-    return {};
+    return {DecodeStatus::BAD_INPUT, {}};
 
   std::vector<std::string> args;
   args.reserve(*count);
@@ -47,16 +47,16 @@ std::vector<std::string> decode(std::string_view request) {
   for (size_t i = 0; i < *count; ++i) {
     const auto field = fetchNextField(request);
     if (!field)
-      return {};
+      return {DecodeStatus::NEED_MORE, {}};
     const auto length = parseLength(*field, '$');
     if (!length)
-      return {};
+      return {DecodeStatus::BAD_INPUT, {}};
     const auto str = fetchNextField(request, *length);
     if (!str)
-      return {};
+      return {DecodeStatus::NEED_MORE, {}};
     args.emplace_back(*str);
   }
-  return args;
+  return {DecodeStatus::OK, std::move(args)};
 }
 
 // encode a reply into a RESP string to send

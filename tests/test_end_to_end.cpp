@@ -14,8 +14,8 @@ namespace {
 std::string roundTrip(Database &db, const std::vector<std::string> &args) {
   const std::string request = encodeRequest(args);
   const auto decoded = decode(request);
-  REQUIRE(decoded == args);
-  return encode(dispatch(db, decoded));
+  REQUIRE(decoded.args == args);
+  return encode(dispatch(db, decoded.args));
 }
 
 } // namespace
