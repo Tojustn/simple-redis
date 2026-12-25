@@ -19,3 +19,6 @@ compile_commands.json
 
 # CMake system-information dumps
 __cmake_systeminformation/
+
+# Personal notes
+BACKLOG.md

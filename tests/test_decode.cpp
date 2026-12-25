@@ -1,0 +1,76 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "protocol.hpp"
+#include "resp_helpers.hpp"
+#include <string>
+#include <vector>
+
+using namespace std::string_literals;
+using Args = std::vector<std::string>;
+
+TEST_CASE("decode a SET request", "[decode]") {
+  REQUIRE(decode("*3\r\n$3\r\nSET\r\n$3\r\nfoo\r\n$3\r\nbar\r\n") == Args{"SET", "foo", "bar"});
+}
+
+TEST_CASE("decode a single-argument request", "[decode]") {
+  REQUIRE(decode("*1\r\n$4\r\nPING\r\n") == Args{"PING"});
+}
+
+TEST_CASE("decode an empty array", "[decode]") {
+  REQUIRE(decode("*0\r\n").empty());
+}
+
+TEST_CASE("decode awkward values", "[decode]") {
+  SECTION("empty string") {
+    REQUIRE(decode("*2\r\n$3\r\nGET\r\n$0\r\n\r\n") == Args{"GET", ""});
+  }
+  SECTION("value containing CRLF") {
+    REQUIRE(decode("*2\r\n$3\r\nGET\r\n$4\r\na\r\nb\r\n") == Args{"GET", "a\r\nb"});
+  }
+  SECTION("value containing a zero byte") {
+    const std::string req = "*2\r\n$3\r\nGET\r\n$3\r\na\0b\r\n"s;
+    REQUIRE(decode(req) == Args{"GET", "a\0b"s});
+  }
+}
+
+TEST_CASE("decode a SET cut off at every position returns empty", "[decode]") {
+  const std::string full = encodeRequest({"SET", "foo", "bar"});
+  REQUIRE(decode(full) == Args{"SET", "foo", "bar"});
+  for (size_t len = 0; len < full.size(); ++len) {
+    INFO("prefix length " << len);
+    REQUIRE(decode(std::string_view(full).substr(0, len)).empty());
+  }
+}
+
+TEST_CASE("decode rejects bad input", "[decode]") {
+  SECTION("wrong array symbol") {
+    REQUIRE(decode("+1\r\n$4\r\nPING\r\n").empty());
+  }
+  SECTION("wrong bulk string symbol") {
+    REQUIRE(decode("*1\r\n+4\r\nPING\r\n").empty());
+  }
+  SECTION("non-numeric array count") {
+    REQUIRE(decode("*x\r\n$4\r\nPING\r\n").empty());
+  }
+  SECTION("non-numeric bulk length") {
+    REQUIRE(decode("*1\r\n$abc\r\nPING\r\n").empty());
+  }
+  SECTION("negative length") {
+    REQUIRE(decode("*1\r\n$-1\r\n").empty());
+  }
+  SECTION("length longer than the data") {
+    REQUIRE(decode("*1\r\n$9\r\nPING\r\n").empty());
+  }
+  SECTION("length shorter than the data") {
+    REQUIRE(decode("*1\r\n$2\r\nPING\r\n").empty());
+  }
+  SECTION("fewer elements than the count") {
+    REQUIRE(decode("*2\r\n$4\r\nPING\r\n").empty());
+  }
+  SECTION("count over the limit") {
+    REQUIRE(decode("*1025\r\n").empty());
+  }
+  SECTION("missing CRLF after header") {
+    REQUIRE(decode("*1$4\r\nPING\r\n").empty());
+  }
+}
