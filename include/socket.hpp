@@ -1,9 +1,12 @@
+#include "protocol.hpp"
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <system_error>
 #include <unistd.h>
 
@@ -42,9 +45,39 @@ public:
       close(fd_);
       throw std::system_error(err, std::generic_category(), "accept");
     }
-    char buf[BUFFER_SIZE];
-    const int rec_out = ::recv(fd_, buf, BUFFER_SIZE, 0);
 
+    std::array<char, BUFFER_SIZE> recv_buf{};
+    std::string client_buf;
+    size_t current_idx = 0;
+
+    while (true) {
+      const ssize_t receive_res = ::recv(client_fd, recv_buf.data(), recv_buf.size(), 0);
+
+      if (receive_res == 0) {
+        break;
+      } else if (receive_res == -1) {
+        // Means error, check for an interrupt EINTR else throw
+        const int err = errno;
+        if (err != EINTR) {
+          break;
+        }
+        continue;
+      }
+
+      client_buf.append(recv_buf.data(), static_cast<size_t>(receive_res));
+
+      std::string_view current_message{client_buf.data() + current_idx,
+                                       client_buf.size() - current_idx};
+      DecodeResponse response = decode(current_message);
+      switch (response.status) {
+      case DecodeStatus::OK:
+        dispatch();
+      case DecodeStatus::NEED_MORE:
+        continue;
+      case DecodeStatus::BAD_INPUT:
+        break;
+      }
+    }
     std::cout << "connected" << std::endl;
     close(client_fd); // temporary, until you add the recv loop
   }
