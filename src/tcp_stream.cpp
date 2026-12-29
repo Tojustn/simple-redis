@@ -10,7 +10,7 @@ ssize_t TcpStream::recv(char *buffer, size_t length) {
 }
 
 ssize_t TcpStream::send(const void *message, size_t length) {
-  return ::send(client_fd_.get(), message, length, 0);
+  return ::send(client_fd_.get(), message, length, MSG_NOSIGNAL);
 }
 
 int TcpStream::fd() { return client_fd_.get(); }

@@ -6,7 +6,10 @@
 #include <string>
 #include <string_view>
 
-Server::Server(int port) noexcept : db_(), listening_socket_(port) {}
+namespace{
+  constexpr const char* PROTOCOL_ERROR = "Protocol error";
+}
+Server::Server(int port): db_(), listening_socket_(port) {}
 
 void Server::run() {
   std::string read_buffer{};
@@ -32,28 +35,35 @@ void Server::handle_connection(TcpStream &stream, std::string &read_buffer) {
       const DecodeResponse decode_response = decode(std::string_view(read_buffer));
 
       switch (decode_response.status) {
-      case DecodeStatus::BAD_INPUT:
+      case DecodeStatus::BAD_INPUT: {
+        std::string reply_string = encode(Reply{ReplyStatus::Error, PROTOCOL_ERROR});
+        send_all(stream, reply_string.data(), reply_string.size());
         return;
+      }
       case DecodeStatus::NEED_MORE:
         needs_more = true;
         break;
-      case DecodeStatus::OK:
+      case DecodeStatus::OK: {
         read_buffer.erase(0, decode_response.bytes_consumed);
         Reply dispatch_status = dispatch(db_, decode_response.args);
         std::string reply_string = encode(dispatch_status);
-        const size_t total_bytes = reply_string.size();
-        size_t current_bytes_sent = 0;
-        while (current_bytes_sent < total_bytes) {
-          ssize_t bytes_sent = stream.send(reply_string.data() + current_bytes_sent,
-                                           reply_string.size() - current_bytes_sent);
-          if (bytes_sent <= 0) {
-            return;
-          }
-          current_bytes_sent += bytes_sent;
-        }
-
+        if (!send_all(stream, reply_string.data(), reply_string.size()))
+          return;
         break;
+      }
       }
     }
   }
+}
+
+bool Server::send_all(TcpStream &stream, const char *data, size_t total_bytes) {
+  size_t current_bytes_sent = 0;
+  while (current_bytes_sent < total_bytes) {
+    ssize_t bytes_sent = stream.send(data + current_bytes_sent, total_bytes - current_bytes_sent);
+    if (bytes_sent <= 0) {
+      return false;
+    }
+    current_bytes_sent += static_cast<size_t>(bytes_sent);
+  }
+  return true;
 }
