@@ -24,9 +24,18 @@ TEST_CASE("end to end SET, GET, DEL", "[e2e]") {
   Database db;
   REQUIRE(roundTrip(db, {"SET", "foo", "bar"}) == "+OK\r\n");
   REQUIRE(roundTrip(db, {"GET", "foo"}) == "$3\r\nbar\r\n");
-  REQUIRE(roundTrip(db, {"DEL", "foo"}) == "+OK\r\n");
+  REQUIRE(roundTrip(db, {"DEL", "foo"}) == ":1\r\n");
   REQUIRE(roundTrip(db, {"GET", "foo"}) == "$-1\r\n");
-  REQUIRE(roundTrip(db, {"DEL", "foo"}) == "$-1\r\n");
+  REQUIRE(roundTrip(db, {"DEL", "foo"}) == ":0\r\n");
+}
+
+TEST_CASE("end to end multi-key DEL and MGET", "[e2e]") {
+  Database db;
+  roundTrip(db, {"SET", "a", "hi"});
+  roundTrip(db, {"SET", "b", "bar"});
+  REQUIRE(roundTrip(db, {"MGET", "a", "missing", "b"}) == "*3\r\n$2\r\nhi\r\n$-1\r\n$3\r\nbar\r\n");
+  REQUIRE(roundTrip(db, {"DEL", "a", "missing", "b"}) == ":2\r\n");
+  REQUIRE(roundTrip(db, {"MGET", "a", "b"}) == "*2\r\n$-1\r\n$-1\r\n");
 }
 
 TEST_CASE("end to end SET overwrites", "[e2e]") {
@@ -55,6 +64,5 @@ TEST_CASE("end to end awkward values survive the loop", "[e2e]") {
 TEST_CASE("end to end errors", "[e2e]") {
   Database db;
   REQUIRE(roundTrip(db, {"FLY"}) == "-ERR unknown command\r\n");
-  // Exact message will change once encode() uses the payload (see backlog).
-  REQUIRE(roundTrip(db, {"GET"}).starts_with("-ERR "));
+  REQUIRE(roundTrip(db, {"GET"}) == "-ERR wrong number of arguments for GET\r\n");
 }

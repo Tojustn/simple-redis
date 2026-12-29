@@ -20,7 +20,6 @@ std::optional<std::string_view> fetchNextField(std::string_view &cur,
   return field;
 }
 
-// "*3" or "$4" -> the number after the symbol
 std::optional<size_t> parseLength(std::string_view field, char symbol) {
   if (!field.starts_with(symbol))
     return std::nullopt;
@@ -34,6 +33,7 @@ std::optional<size_t> parseLength(std::string_view field, char symbol) {
 }
 
 DecodeResponse decode(std::string_view request) {
+  const size_t starting_size = request.size();
   const auto header = fetchNextField(request);
   if (!header)
     return {DecodeStatus::NEED_MORE, {}};
@@ -52,26 +52,44 @@ DecodeResponse decode(std::string_view request) {
     if (!length)
       return {DecodeStatus::BAD_INPUT, {}};
     const auto str = fetchNextField(request, *length);
-    if (!str)
+    if (!str) {
+      // all the bytes are here, so the \r\n is in the wrong place
+      if (request.size() >= *length + 2)
+        return {DecodeStatus::BAD_INPUT, {}};
       return {DecodeStatus::NEED_MORE, {}};
+    }
     args.emplace_back(*str);
   }
-  return {DecodeStatus::OK, std::move(args)};
+  return {DecodeStatus::OK, std::move(args), starting_size - request.size()};
 }
 
 // encode a reply into a RESP string to send
 std::string encode(const Reply &reply) {
-  if (reply.status == Status::Error) {
-    return "-ERR unknown command\r\n";
+  if (reply.status == ReplyStatus::Error) {
+    return std::format("-ERR {}\r\n", std::get<std::string>(reply.payload));
   }
-  if (reply.status == Status::NotFound) {
+  if (reply.status == ReplyStatus::NotFound) {
     return "$-1\r\n";
   }
   if (const auto *s = std::get_if<std::string>(&reply.payload)) {
     return std::format("${}\r\n{}\r\n", s->size(), *s);
   }
-  if (const bool *b = std::get_if<bool>(&reply.payload)) {
-    return std::format(":{}\r\n", static_cast<int>(*b));
+  if (const auto *n = std::get_if<long long>(&reply.payload)) {
+    return std::format(":{}\r\n", *n);
+  }
+  if(const auto *n = std::get_if<std::vector<std::optional<std::string>>>(&reply.payload)){
+    const auto num_elements = n->size();
+    std::string return_string = "";
+    return_string.append(std::format("*{}\r\n", num_elements));
+    for(const auto& element: *n){
+      if( element == std::nullopt){
+        return_string.append("$-1\r\n");
+      }
+      else{
+        return_string.append(std::format("${}\r\n{}\r\n", element->size(), *element));
+      }
+    }
+    return return_string;
   }
   return "+OK\r\n";
 }

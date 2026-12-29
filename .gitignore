@@ -22,3 +22,6 @@ __cmake_systeminformation/
 
 # Personal notes
 BACKLOG.md
+
+# Claude Code
+.claude/

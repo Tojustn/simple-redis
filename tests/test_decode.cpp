@@ -74,3 +74,15 @@ TEST_CASE("decode rejects bad input", "[decode]") {
     REQUIRE(decode("*1$4\r\nPING\r\n").args.empty());
   }
 }
+
+TEST_CASE("decode tells a wrong length apart from incomplete data", "[decode]") {
+  SECTION("all the bytes are here but CRLF is in the wrong place") {
+    REQUIRE(decode("*1\r\n$3\r\nbarXX\r\n").status == DecodeStatus::BAD_INPUT);
+  }
+  SECTION("data is still arriving") {
+    REQUIRE(decode("*1\r\n$3\r\nba").status == DecodeStatus::NEED_MORE);
+  }
+  SECTION("data is here but CRLF is still arriving") {
+    REQUIRE(decode("*1\r\n$3\r\nbar\r").status == DecodeStatus::NEED_MORE);
+  }
+}

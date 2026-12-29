@@ -9,7 +9,7 @@ enum class DecodeStatus { OK, NEED_MORE, BAD_INPUT };
 struct DecodeResponse {
   DecodeStatus status;
   std::vector<std::string> args;
-  int bytes_consumed;
+  size_t bytes_consumed = 0;
 };
 // encode a reply into a string (acting as raw bytes) to send
 std::string encode(const Reply &);

@@ -8,7 +8,6 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 add_executable(simple_redis_tests
-  test_placeholder.cpp
   test_database.cpp
   test_encode.cpp
   test_decode.cpp

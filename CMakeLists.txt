@@ -27,10 +27,13 @@ if(ENABLE_SANITIZERS)
 endif()
 
 add_library(simple_redis_lib STATIC
-  src/placeholder.cpp
   src/database.cpp
   src/dispatcher.cpp
   src/protocol.cpp
+  src/server.cpp
+  src/tcp_listener.cpp
+  src/tcp_stream.cpp
+  src/unique_fd.cpp
 )
 target_include_directories(simple_redis_lib PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
