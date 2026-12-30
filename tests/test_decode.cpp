@@ -86,3 +86,34 @@ TEST_CASE("decode tells a wrong length apart from incomplete data", "[decode]") 
     REQUIRE(decode("*1\r\n$3\r\nbar\r").status == DecodeStatus::NEED_MORE);
   }
 }
+
+TEST_CASE("decode limits the bulk length to 64 MB", "[decode]") {
+  SECTION("exactly at the limit is allowed") {
+    REQUIRE(decode("*1\r\n$67108864\r\n").status == DecodeStatus::NEED_MORE);
+  }
+  SECTION("one byte over is rejected before the data arrives") {
+    REQUIRE(decode("*1\r\n$67108865\r\n").status == DecodeStatus::BAD_INPUT);
+  }
+  SECTION("largest possible length is rejected") {
+    REQUIRE(decode("*1\r\n$18446744073709551615\r\n").status == DecodeStatus::BAD_INPUT);
+  }
+}
+
+TEST_CASE("decode limits an unfinished header line to 64 bytes", "[decode]") {
+  SECTION("array header at the limit may still be arriving") {
+    REQUIRE(decode("*" + std::string(63, '1')).status == DecodeStatus::NEED_MORE);
+  }
+  SECTION("array header over the limit") {
+    REQUIRE(decode("*" + std::string(64, '1')).status == DecodeStatus::BAD_INPUT);
+  }
+  SECTION("bulk header at the limit may still be arriving") {
+    REQUIRE(decode("*1\r\n$" + std::string(63, '1')).status == DecodeStatus::NEED_MORE);
+  }
+  SECTION("bulk header over the limit") {
+    REQUIRE(decode("*1\r\n$" + std::string(64, '1')).status == DecodeStatus::BAD_INPUT);
+  }
+  SECTION("a long command with finished headers is fine") {
+    const std::string value(5000, 'x');
+    REQUIRE(decode("*1\r\n$5000\r\n" + value + "\r\n").status == DecodeStatus::OK);
+  }
+}

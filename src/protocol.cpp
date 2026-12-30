@@ -7,6 +7,10 @@
 #include <variant>
 #include <vector>
 
+namespace{
+  constexpr size_t MAX_BULK_LENGTH = 64*1024*1024;
+  constexpr size_t MAX_HEADER_LENGTH = 64;
+}
 // splits at the next \r\n, or after exactly `length` bytes if given
 std::optional<std::string_view> fetchNextField(std::string_view &cur,
                                                std::optional<size_t> length = std::nullopt) {
@@ -35,8 +39,12 @@ std::optional<size_t> parseLength(std::string_view field, char symbol) {
 DecodeResponse decode(std::string_view request) {
   const size_t starting_size = request.size();
   const auto header = fetchNextField(request);
-  if (!header)
+  // if fetchNextField finds no \r\n
+  if (!header){
+    if(request.size() > MAX_HEADER_LENGTH)
+      return {DecodeStatus::BAD_INPUT, {}};
     return {DecodeStatus::NEED_MORE, {}};
+  }
   const auto count = parseLength(*header, '*');
   if (!count || *count > 1024)
     return {DecodeStatus::BAD_INPUT, {}};
@@ -46,10 +54,14 @@ DecodeResponse decode(std::string_view request) {
 
   for (size_t i = 0; i < *count; ++i) {
     const auto field = fetchNextField(request);
-    if (!field)
+    if (!field){
+      if(request.size() > MAX_HEADER_LENGTH){
+        return {DecodeStatus::BAD_INPUT, {}};
+      }
       return {DecodeStatus::NEED_MORE, {}};
+  }
     const auto length = parseLength(*field, '$');
-    if (!length)
+    if (!length || *length > MAX_BULK_LENGTH)
       return {DecodeStatus::BAD_INPUT, {}};
     const auto str = fetchNextField(request, *length);
     if (!str) {

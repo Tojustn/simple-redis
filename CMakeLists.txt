@@ -8,6 +8,19 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(ENABLE_SANITIZERS "Enable ASan and UBSan" OFF)
+option(ENABLE_MSAN "Enable MemorySanitizer (Linux with Clang only)" OFF)
+
+if(ENABLE_MSAN)
+  if(ENABLE_SANITIZERS)
+    message(FATAL_ERROR "ENABLE_MSAN cannot be combined with ENABLE_SANITIZERS")
+  endif()
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    message(FATAL_ERROR "ENABLE_MSAN needs Linux and Clang")
+  endif()
+  # Set globally so Catch2 is built with it too
+  add_compile_options(-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=memory)
+endif()
 
 add_library(simple_redis_options INTERFACE)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
