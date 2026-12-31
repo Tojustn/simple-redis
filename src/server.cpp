@@ -3,55 +3,87 @@
 #include "dispatcher.hpp"
 #include "protocol.hpp"
 #include "tcp_stream.hpp"
+#include <cerrno>
+#include <poll.h>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 namespace{
   constexpr const char* PROTOCOL_ERROR = "Protocol error";
 }
-Server::Server(int port): db_(), listening_socket_(port) {}
+Server::Server(int port): db_(), connections_(), listening_socket_(port) {}
 
 void Server::run() {
-  std::string read_buffer{};
-  read_buffer.reserve(BUFFER_SIZE);
+  std::vector<pollfd> fds;
+  fds.reserve(8);
   while (true) {
-    TcpStream stream = listening_socket_.accept();
-    handle_connection(stream, read_buffer);
-    read_buffer.clear();
+    fds.clear();
+    fds.push_back({listening_socket_.fd(), POLLIN, 0});
+    for (const auto &[fd, connection] : connections_) {
+      fds.push_back({fd, POLLIN, 0});
+    }
+
+    // sleeps until at least one socket is ready, then fills in each revents
+    if (::poll(fds.data(), fds.size(), -1) == -1) {
+      if (errno == EINTR)
+        continue;
+      throw std::system_error(errno, std::generic_category(), "poll");
+    }
+
+    for (const pollfd &p : fds) {
+      if (p.revents == 0)
+        continue;
+
+      if (p.fd == listening_socket_.fd()) {
+        if (!(p.revents & POLLIN))
+          throw std::runtime_error("listening socket failed");
+        TcpStream stream = listening_socket_.accept();
+        const int client_fd = stream.fd();
+        connections_.emplace(client_fd, Connection{std::move(stream), {}});
+        continue;
+      }
+
+      // read before checking for a hang up, so a client's last command isn't lost
+      if (p.revents & POLLIN) {
+        if (!handle_connection(connections_.at(p.fd)))
+          connections_.erase(p.fd); // also closes the socket
+      } else if (p.revents & (POLLHUP | POLLERR)) {
+        connections_.erase(p.fd);
+      }
+    }
   }
 }
-void Server::handle_connection(TcpStream &stream, std::string &read_buffer) {
-  read_buffer.clear();
+
+bool Server::handle_connection(Connection &connection) {
   char temp_buffer[BUFFER_SIZE];
+  const ssize_t byte_count = connection.stream.recv(temp_buffer, BUFFER_SIZE);
+  if (byte_count <= 0)
+    return false;
 
+  connection.read_buffer.append(temp_buffer, static_cast<size_t>(byte_count));
   while (true) {
-    ssize_t byte_count = stream.recv(temp_buffer, BUFFER_SIZE);
-    if (byte_count <= 0)
-      return;
+    const DecodeResponse decode_response = decode(std::string_view(connection.read_buffer));
 
-    read_buffer.append(temp_buffer, static_cast<size_t>(byte_count));
-    bool needs_more = false;
-    while (!needs_more) {
-      const DecodeResponse decode_response = decode(std::string_view(read_buffer));
-
-      switch (decode_response.status) {
-      case DecodeStatus::BAD_INPUT: {
-        std::string reply_string = encode(Reply{ReplyStatus::Error, PROTOCOL_ERROR});
-        send_all(stream, reply_string.data(), reply_string.size());
-        return;
-      }
-      case DecodeStatus::NEED_MORE:
-        needs_more = true;
-        break;
-      case DecodeStatus::OK: {
-        read_buffer.erase(0, decode_response.bytes_consumed);
-        Reply dispatch_status = dispatch(db_, decode_response.args);
-        std::string reply_string = encode(dispatch_status);
-        if (!send_all(stream, reply_string.data(), reply_string.size()))
-          return;
-        break;
-      }
-      }
+    switch (decode_response.status) {
+    case DecodeStatus::BAD_INPUT: {
+      std::string reply_string = encode(Reply{ReplyStatus::Error, PROTOCOL_ERROR});
+      send_all(connection.stream, reply_string.data(), reply_string.size());
+      return false;
+    }
+    case DecodeStatus::NEED_MORE:
+      return true;
+    case DecodeStatus::OK: {
+      connection.read_buffer.erase(0, decode_response.bytes_consumed);
+      Reply dispatch_status = dispatch(db_, decode_response.args);
+      std::string reply_string = encode(dispatch_status);
+      if (!send_all(connection.stream, reply_string.data(), reply_string.size()))
+        return false;
+      break;
+    }
     }
   }
 }
