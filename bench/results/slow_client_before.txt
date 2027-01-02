@@ -1,0 +1,9 @@
+run 1
+  no Alice   p50     0.045 ms   p99     0.123 ms   max     0.553 ms   over 10 ms: 0/4000
+  with Alice p50   145.062 ms   p99  4909.292 ms   max  5004.290 ms   over 10 ms: 5138/10000
+run 2
+  no Alice   p50     0.046 ms   p99     0.125 ms   max     2.708 ms   over 10 ms: 0/4000
+  with Alice p50   122.024 ms   p99  4906.982 ms   max  5001.757 ms   over 10 ms: 5114/10000
+run 3
+  no Alice   p50     0.051 ms   p99     3.606 ms   max    12.695 ms   over 10 ms: 9/4000
+  with Alice p50   128.688 ms   p99  4909.585 ms   max  5004.243 ms   over 10 ms: 5166/10000
