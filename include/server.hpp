@@ -17,10 +17,12 @@ public:
   void run();
 
 private:
+  // reads and runs commands, adding replies to write_buffer. never sends
   // returns false if the connection should be closed
-  bool handle_connection(Connection &);
+  bool handle_read(Connection &);
+  // sends as much of write_buffer as the socket will take
   // returns false if the client is gone
-  bool send_all(TcpStream &, const char *data, size_t total_bytes);
+  bool handle_write(Connection &);
   Database db_;
   std::unordered_map<int, Connection> connections_;
   TcpListener listening_socket_;

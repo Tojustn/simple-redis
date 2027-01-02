@@ -1,10 +1,21 @@
 #include "tcp_stream.hpp"
 
 #include <cerrno>
+#include <fcntl.h>
+#include <stdexcept>
 #include <sys/socket.h>
 #include <utility>
 
-TcpStream::TcpStream(UniqueFd client_fd) noexcept : client_fd_(std::move(client_fd)) {}
+TcpStream::TcpStream(UniqueFd client_fd) : client_fd_(std::move(client_fd)) {
+  // Fetch current flags to set non blocking
+  int flags = fcntl(client_fd_.get(), F_GETFL, 0);
+  if (flags == -1) {
+    throw std::runtime_error("failed to get socket flags");
+  }
+  if (fcntl(client_fd_.get(), F_SETFL, flags | O_NONBLOCK) == -1) {
+    throw std::runtime_error("failed to set socket flags");
+  }
+}
 
 ssize_t TcpStream::recv(char *buffer, size_t length) {
   while (true) {

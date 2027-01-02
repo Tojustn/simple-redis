@@ -12,10 +12,10 @@
 #include <utility>
 #include <vector>
 
-namespace{
-  constexpr const char* PROTOCOL_ERROR = "Protocol error";
+namespace {
+constexpr const char *PROTOCOL_ERROR = "Protocol error";
 }
-Server::Server(int port): db_(), connections_(), listening_socket_(port) {}
+Server::Server(int port) : db_(), connections_(), listening_socket_(port) {}
 
 void Server::run() {
   std::vector<pollfd> fds;
@@ -24,7 +24,12 @@ void Server::run() {
     fds.clear();
     fds.push_back({listening_socket_.fd(), POLLIN, 0});
     for (const auto &[fd, connection] : connections_) {
-      fds.push_back({fd, POLLIN, 0});
+      short events = POLLIN;
+      // only ask about room to send when there is something left to send
+      if (!connection.write_buffer.empty()) {
+        events |= POLLOUT;
+      }
+      fds.push_back({fd, events, 0});
     }
 
     // sleeps until at least one socket is ready, then fills in each revents
@@ -43,24 +48,37 @@ void Server::run() {
           throw std::runtime_error("listening socket failed");
         TcpStream stream = listening_socket_.accept();
         const int client_fd = stream.fd();
-        connections_.emplace(client_fd, Connection{std::move(stream), {}});
+        connections_.emplace(client_fd, Connection{std::move(stream), {}, {}});
         continue;
       }
 
+      Connection &connection = connections_.at(p.fd);
+      bool keep = true;
+
       // read before checking for a hang up, so a client's last command isn't lost
       if (p.revents & POLLIN) {
-        if (!handle_connection(connections_.at(p.fd)))
-          connections_.erase(p.fd); // also closes the socket
+        keep = handle_read(connection);
       } else if (p.revents & (POLLHUP | POLLERR)) {
-        connections_.erase(p.fd);
+        keep = false;
       }
+
+      // send replies now, even if we're about to close, so an error reply gets out
+      if (!connection.write_buffer.empty() && !handle_write(connection)) {
+        keep = false;
+      }
+
+      if (!keep)
+        connections_.erase(p.fd); // also closes the socket
     }
   }
 }
 
-bool Server::handle_connection(Connection &connection) {
+bool Server::handle_read(Connection &connection) {
   char temp_buffer[BUFFER_SIZE];
   const ssize_t byte_count = connection.stream.recv(temp_buffer, BUFFER_SIZE);
+  if (byte_count == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+    return true;
+  }
   if (byte_count <= 0)
     return false;
 
@@ -70,8 +88,7 @@ bool Server::handle_connection(Connection &connection) {
 
     switch (decode_response.status) {
     case DecodeStatus::BAD_INPUT: {
-      std::string reply_string = encode(Reply{ReplyStatus::Error, PROTOCOL_ERROR});
-      send_all(connection.stream, reply_string.data(), reply_string.size());
+      connection.write_buffer += encode(Reply{ReplyStatus::Error, PROTOCOL_ERROR});
       return false;
     }
     case DecodeStatus::NEED_MORE:
@@ -79,23 +96,27 @@ bool Server::handle_connection(Connection &connection) {
     case DecodeStatus::OK: {
       connection.read_buffer.erase(0, decode_response.bytes_consumed);
       Reply dispatch_status = dispatch(db_, decode_response.args);
-      std::string reply_string = encode(dispatch_status);
-      if (!send_all(connection.stream, reply_string.data(), reply_string.size()))
-        return false;
+      connection.write_buffer += encode(dispatch_status);
       break;
     }
     }
   }
 }
 
-bool Server::send_all(TcpStream &stream, const char *data, size_t total_bytes) {
-  size_t current_bytes_sent = 0;
-  while (current_bytes_sent < total_bytes) {
-    ssize_t bytes_sent = stream.send(data + current_bytes_sent, total_bytes - current_bytes_sent);
+bool Server::handle_write(Connection &connection) {
+  size_t total_sent = 0;
+  while (total_sent < connection.write_buffer.size()) {
+    const ssize_t bytes_sent = connection.stream.send(connection.write_buffer.data() + total_sent,
+                                                      connection.write_buffer.size() - total_sent);
+    // socket is full, the rest goes out later
+    if (bytes_sent == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+      break;
+    }
     if (bytes_sent <= 0) {
       return false;
     }
-    current_bytes_sent += static_cast<size_t>(bytes_sent);
+    total_sent += static_cast<size_t>(bytes_sent);
   }
+  connection.write_buffer.erase(0, total_sent);
   return true;
 }

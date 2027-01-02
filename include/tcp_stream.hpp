@@ -6,7 +6,7 @@
 
 class TcpStream {
 public:
-  explicit TcpStream(UniqueFd client_fd) noexcept;
+  explicit TcpStream(UniqueFd client_fd);
   ssize_t recv(char *buffer, size_t length);
   ssize_t send(const void *message, size_t length);
   int fd();
